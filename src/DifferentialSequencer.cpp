@@ -3,12 +3,12 @@
 
 struct DifferentialSequencer : Module {
 
-	int Lerpstep = 0;
+	int Selstep = 0;
 	int Sumstep = 0;
 	int Diffstep = 0;
 	int Prodstep = 0;
 
-	dsp::SchmittTrigger lerpTrigger;
+	dsp::SchmittTrigger selTrigger;
 	dsp::SchmittTrigger sumTrigger;
 	dsp::SchmittTrigger diffTrigger;
 	dsp::SchmittTrigger prodTrigger;
@@ -36,7 +36,7 @@ struct DifferentialSequencer : Module {
 	};
 
 	enum InputId {
-		LERPCLOCK_INPUT,
+		SELCLOCK_INPUT,
 		SUMCLOCK_INPUT,
 		DIFFCLOCK_INPUT,
 		PRODCLOCK_INPUT,
@@ -48,7 +48,7 @@ struct DifferentialSequencer : Module {
 	};
 
 	enum OutputId {
-		LERP_OUTPUT,
+		SEL_OUTPUT,
 		SUM_OUTPUT,
 		DIFF_OUTPUT,
 		PROD_OUTPUT,
@@ -68,10 +68,13 @@ struct DifferentialSequencer : Module {
 
 			configParam(VALUE_PARAM + i, -5.f, 5.f, 0.f, "Step value");
 
-			configParam(TARGET_PARAM + i, 0.f, 7.f, 0.f, "Target step");
+			float target = ((float)i + 1 % 8);
+
+			configParam(TARGET_PARAM + i, 0.f, 7.f, target, "Target step");
 			paramQuantities[TARGET_PARAM + i]->snapEnabled = true;
 
-			configParam(MORPH_PARAM + i, 0.f, 1.f, 0.f, "Operator morph");
+			configParam(MORPH_PARAM + i, 0.f, 2.f, 0.f, "Operator morph");
+			paramQuantities[MORPH_PARAM + i]->snapEnabled = true;
 		}
 
 		for (int i = 0; i < 4; i++) {
@@ -80,12 +83,12 @@ struct DifferentialSequencer : Module {
 	    }
 
 
-		configInput(LERPCLOCK_INPUT, "Lerped Clock");
+		configInput(SELCLOCK_INPUT, "Selected Clock");
 		configInput(SUMCLOCK_INPUT, "Summed Clock");
 		configInput(DIFFCLOCK_INPUT, "Difference Clock");
 		configInput(PRODCLOCK_INPUT, "Product Clock");
 
-		configOutput(LERP_OUTPUT, "Lerped sequence");
+		configOutput(SEL_OUTPUT, "Selected sequence");
 		configOutput(SUM_OUTPUT, "Sum sequence");
 		configOutput(DIFF_OUTPUT, "Difference sequence");
 		configOutput(PROD_OUTPUT, "Product sequence");
@@ -93,7 +96,7 @@ struct DifferentialSequencer : Module {
 
 	void process(const ProcessArgs& args) override {
 
-		if (lerpTrigger.process(inputs[LERPCLOCK_INPUT].getVoltage())) {
+		if (selTrigger.process(inputs[SELCLOCK_INPUT].getVoltage())) {
 
 			int rLen = (int)params[LENGTH_PARAM].getValue();
 			if (rLen == 0) rLen = 1;
@@ -101,9 +104,9 @@ struct DifferentialSequencer : Module {
 			int direction = (rLen > 0) ? 1 : -1;
 			int len = std::abs(rLen);
 
-			Lerpstep = (Lerpstep + direction + len) % len;
+			Selstep = (Selstep + direction + len) % len;
 
-			lights[SEQ_LIGHT].setBrightness(Lerpstep / 7.f);
+			lights[SEQ_LIGHT].setBrightness(Selstep / 7.f);
 		}
 		if (sumTrigger.process(inputs[SUMCLOCK_INPUT].getVoltage())) {
 
@@ -170,13 +173,15 @@ struct DifferentialSequencer : Module {
 
 			float morph = params[MORPH_PARAM + i].getValue();
 
-			if (morph < 0.5f)
-				sequenceOut[i] = crossfade(differences[i], sums[i], morph * 2.f);
+			if (morph == 0)
+				sequenceOut[i] = differences[i];
+			else if (morph == 1)
+				sequenceOut[i] = sums[i];
 			else
-				sequenceOut[i] = crossfade(sums[i], products[i], (morph - 0.5f) * 2.f);
+				sequenceOut[i] = products[i];
 		}
 
-		outputs[LERP_OUTPUT].setVoltage(sequenceOut[Lerpstep]);
+		outputs[SEL_OUTPUT].setVoltage(sequenceOut[Selstep]);
 		outputs[SUM_OUTPUT].setVoltage(sums[Sumstep]);
 		outputs[DIFF_OUTPUT].setVoltage(differences[Diffstep]);
 		outputs[PROD_OUTPUT].setVoltage(products[Prodstep]);
@@ -197,7 +202,7 @@ struct DifferentialSequencerWidget : ModuleWidget {
 		addChild(createWidget<ScrewSilver>(Vec(box.size.x - 2 * RACK_GRID_WIDTH, RACK_GRID_HEIGHT - RACK_GRID_WIDTH)));
 
 		for (int i = 0; i < 8; i++) {
-			float x = 5.f + i * 10.f;
+			float x = 5.f + i * 12.f;
 
 			addParam(createParamCentered<RoundBlackKnob>(
 				mm2px(Vec(x, 25)),
@@ -207,7 +212,7 @@ struct DifferentialSequencerWidget : ModuleWidget {
 		}
 
 		for (int i = 0; i < 8; i++) {
-			float x = 5.f + i * 10.f;
+			float x = 5.f + i * 12.f;
 
 			addInput(createInputCentered<PJ301MPort>(
 				mm2px(Vec(x, 35)),
@@ -217,53 +222,53 @@ struct DifferentialSequencerWidget : ModuleWidget {
 		}
 
 		for (int i = 0; i < 8; i++) {
-			float x = 5.f + i * 10.f;
+			float x = 5.f + i * 12.f;
 
 			addParam(createParamCentered<RoundBlackKnob>(
-				mm2px(Vec(x, 45)),
+				mm2px(Vec(x, 55)),
 				module,
 				DifferentialSequencer::TARGET_PARAM + i
 			));
 		}
 
 		for (int i = 0; i < 8; i++) {
-			float x = 5.f + i * 10.f;
+			float x = 5.f + i * 12.f;
 
 			addParam(createParamCentered<RoundBlackKnob>(
-				mm2px(Vec(x, 65)),
+				mm2px(Vec(x, 75)),
 				module,
 				DifferentialSequencer::MORPH_PARAM + i
 			));
 		}
 
 		for (int i = 0; i < 4; i++) {
-			float x = 18.f + i * 15.f;
+			float x = 26.f + i * 15.f;
 
 			addParam(createParamCentered<RoundBlackKnob>(
-				mm2px(Vec(x, 85)),
+				mm2px(Vec(x, 95)),
 				module,
 				DifferentialSequencer::LENGTH_PARAM + i
 			));
 		}
 
 		for (int i = 0; i < 4; i++) {
-			float x = 18.f + i * 15.f;
+			float x = 26.f + i * 15.f;
 
 			addChild(createLightCentered<MediumLight<BlueLight>>(
-				mm2px(Vec(x, 100)), module,
+				mm2px(Vec(x, 105)), module,
 				DifferentialSequencer::SEQ_LIGHT + i
 			));
 		}
 
-		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(18, 110)),module,DifferentialSequencer::LERPCLOCK_INPUT));
-		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(33, 110)),module,DifferentialSequencer::SUMCLOCK_INPUT));
-		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(48, 110)),module,DifferentialSequencer::DIFFCLOCK_INPUT));
-		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(63, 110)),module,DifferentialSequencer::PRODCLOCK_INPUT));
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(26, 113)),module,DifferentialSequencer::SELCLOCK_INPUT));
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(41, 113)),module,DifferentialSequencer::SUMCLOCK_INPUT));
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(56, 113)),module,DifferentialSequencer::DIFFCLOCK_INPUT));
+		addInput(createInputCentered<PJ301MPort>(mm2px(Vec(71, 113)),module,DifferentialSequencer::PRODCLOCK_INPUT));
 
-		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(18, 120)), module, DifferentialSequencer::LERP_OUTPUT));
-		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(33, 120)), module, DifferentialSequencer::SUM_OUTPUT));
-		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(48, 120)), module, DifferentialSequencer::DIFF_OUTPUT));
-		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(63, 120)), module, DifferentialSequencer::PROD_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(26, 123)), module, DifferentialSequencer::SEL_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(41, 123)), module, DifferentialSequencer::SUM_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(56, 123)), module, DifferentialSequencer::DIFF_OUTPUT));
+		addOutput(createOutputCentered<PJ301MPort>(mm2px(Vec(71, 123)), module, DifferentialSequencer::PROD_OUTPUT));
 
 
 	}
